@@ -1,5 +1,7 @@
 # home-clock
 
+公開サイト: https://hrtshu.github.io/timezone-clock/
+
 シンプルな静的時計アプリ。現在時刻を大きく表示し、クエリ文字列でベースからのオフセットを切り替えられます。現在気温と天気マークも表示します（[Open-Meteo](https://open-meteo.com/) 使用、APIキー不要）。
 
 ## 時刻の考え方
