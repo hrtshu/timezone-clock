@@ -69,6 +69,15 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* 天気とサブ時計を包む行。標準（狭い画面）では display: contents で
+   包み自体は箱を作らず、天気→サブ時計の従来通りの縦積みにする。
+   広い画面では @media 側で flex の横並び行に切り替える。
+   天気・サブ時計の両方が非表示の間は、空の段が残らないよう
+   app.js がこの要素自体に display: none を付ける */
+.sub-row {
+  display: contents;
+}
+
 .weather {
   gap: 0.3em;
   font-size: clamp(1.5rem, min(6vw, 8vh), 4rem);
@@ -189,5 +198,26 @@ body {
 
   .offset-side-label {
     display: none;
+  }
+}
+
+/* 画面幅が十分な場合は、天気とサブ時計を同じ段に横並びにして縦の段数を減らす。
+   閾値 1024px は実機相当の表示幅（1024×600 / 1280×800）で横並びを成立させ、
+   それ未満（800px 級まで）では従来の縦積みを維持するための値。
+   天気（アイコン＋気温＋地点名）とサブ時計（時刻＋オフセット）の合計幅は
+   1024px でも十分に収まる（幅ごとの確認は PR 本文に記載）。
+   片方だけ表示される場合は、残った要素が中央に寄る */
+@media (min-width: 1024px) {
+  .sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(1.5rem, 4vw, 3.5rem);
+    width: 100%;
+  }
+
+  .sub-row .weather,
+  .sub-row .secondary-clock {
+    width: auto;
   }
 }

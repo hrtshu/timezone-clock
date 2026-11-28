@@ -312,6 +312,17 @@ const weatherEl = document.getElementById("weather");
 const weatherIconEl = document.getElementById("weather-icon");
 const weatherTempEl = document.getElementById("weather-temp");
 const weatherLocationEl = document.getElementById("weather-location");
+const subRowEl = document.getElementById("sub-row");
+
+// 天気とサブ時計の両方が非表示なら、包む行自体も消して空の段を残さない。
+// どちらかが見える状態になったら行の display は空に戻し、見せ方は
+// CSS に任せる（狭い画面では縦積み、広い画面では横並び行）。
+function syncSubRowVisibility() {
+  const anyVisible =
+    weatherEl.style.display === "flex" ||
+    secondaryClockEl.style.display === "flex";
+  subRowEl.style.display = anyVisible ? "" : "none";
+}
 
 const containerEl = document.querySelector(".clock-container");
 
@@ -355,6 +366,8 @@ function updateClock() {
     secondaryOffsetEl.textContent = formatOffsetLabel(secondaryOffset);
     secondaryClockEl.setAttribute("datetime", now.toISOString());
   }
+
+  syncSubRowVisibility();
 
   if (targetDate && !Number.isNaN(targetDate.getTime())) {
     const remainingMilliseconds = targetDate.getTime() - now.getTime();
@@ -536,6 +549,7 @@ async function updateWeather() {
       [name, label, `${temp}度`].filter(Boolean).join(" "),
     );
     weatherEl.style.display = "flex";
+    syncSubRowVisibility();
     fitToViewport();
   } catch {
     // 取得できない間は天気欄を出さない（次回更新で再試行、時計表示は継続）
