@@ -36,7 +36,7 @@ body {
   transform-origin: center top;
 }
 
-/* 主時刻と、その右隣に出すオフセット表示（広い画面のみ）を横並びにする行 */
+/* 主時刻と、その右隣に出すオフセット表示を横並びにする行 */
 .clock-row {
   display: flex;
   align-items: baseline;
@@ -54,7 +54,9 @@ body {
   font-weight: 300;
   letter-spacing: 0.02em;
   line-height: 1;
-  font-size: clamp(4rem, min(25vw, 34vh), 25rem);
+  /* 時刻＋右隣のオフセットが1行に収まるよう、幅の項は 20vw に抑える。
+     日付行表示に落とす狭い画面では @media 側で 25vw に戻す */
+  font-size: clamp(4rem, min(20vw, 34vh), 25rem);
 }
 
 .secondary-clock,
@@ -90,9 +92,12 @@ body {
   display: none;
 }
 
-/* オフセット表示は「いま何時間ずれているか」を遠くからでも判別できるよう、
+/* 日付行に出すオフセット表示。標準は時刻の右隣表示のため非表示で、
+   画面幅が狭い場合のみ @media 側で表示に切り替える。
+   出す場合は「いま何時間ずれているか」を遠くからでも判別できるよう、
    日付より大きく・太く・明るく出す（タイムゾーン名表示だった頃より視認性を上げる） */
 .offset-label {
+  display: none;
   margin-left: 0.35em;
   font-size: clamp(1.5rem, min(4.5vw, 6vh), 2.75rem);
   font-weight: 700;
@@ -100,10 +105,13 @@ body {
   vertical-align: middle;
 }
 
-/* 時刻の右隣に出すオフセット表示。通常は非表示で、
-   横幅が十分大きい画面でのみ @media 側で表示に切り替える */
+/* 時刻の右隣に出すオフセット表示（標準の表示位置）。
+   主時刻の約4割の大きさで出し、画面幅が狭い場合のみ @media 側で
+   非表示にして日付行側の表示に切り替える */
 .offset-side-label {
-  display: none;
+  display: inline-block;
+  margin-left: 0.3em;
+  font-size: clamp(2.5rem, min(9vw, 13.6vh), 10rem);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
@@ -162,22 +170,24 @@ body {
   color: #d2a85a;
 }
 
-/* 横幅が十分大きい画面では、オフセットを日付行ではなく主時刻の右隣に、
-   主時刻の約4割の大きさで表示する（遠くからでも判別できるようにするため）。
-   日付行側のラベルは隠し、時刻は少し小さくして時刻＋オフセットが
-   1行に収まるようにする。横幅が足りない画面では従来の表示のまま */
-@media (min-width: 1024px) {
-  .offset-label {
-    display: none;
+/* 画面幅が狭い画面では、オフセットを時刻の右隣ではなく日付行に出す。
+   閾値 560px は、スマートフォンの縦持ちの幅（おおむね 440px まで）を
+   確実に含み、横持ち・タブレット・それより広い表示では右隣表示を
+   維持するための値。右隣表示のフォントサイズは幅・高さに比例して
+   決まるため、どの幅でも時刻＋オフセットは1行に収まる
+   （幅ごとの計算による確認は PR 本文に記載）。
+   日付行に出す場合は右隣の分を考えなくてよいので、時刻の幅の項を
+   25vw に戻して少し大きくする */
+@media (max-width: 560px) {
+  #clock {
+    font-size: clamp(4rem, min(25vw, 34vh), 25rem);
   }
 
-  #clock {
-    font-size: clamp(4rem, min(20vw, 34vh), 25rem);
+  .offset-label {
+    display: inline;
   }
 
   .offset-side-label {
-    display: inline-block;
-    margin-left: 0.3em;
-    font-size: clamp(2.5rem, min(9vw, 13.6vh), 10rem);
+    display: none;
   }
 }
