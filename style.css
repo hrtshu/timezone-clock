@@ -81,9 +81,20 @@ body {
   display: none;
 }
 
-.secondary-timezone,
-.timezone-name {
-  font-size: clamp(0.875rem, 2vw, 1.2rem);
+/* オフセット表示は「いま何時間ずれているか」を遠くからでも判別できるよう、
+   日付より大きく・太く・明るく出す（タイムゾーン名表示だった頃より視認性を上げる） */
+.offset-label {
+  margin-left: 0.35em;
+  font-size: clamp(1.5rem, min(4.5vw, 6vh), 2.75rem);
+  font-weight: 700;
+  color: #f5f5f5;
+  vertical-align: middle;
+}
+
+.secondary-offset {
+  font-size: clamp(1.125rem, min(3vw, 4.5vh), 1.75rem);
+  font-weight: 700;
+  color: #eef4f6;
   vertical-align: middle;
 }
 
