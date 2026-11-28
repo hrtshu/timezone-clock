@@ -36,11 +36,20 @@ body {
   transform-origin: center top;
 }
 
+/* 主時刻と、その右隣に出すオフセット表示（広い画面のみ）を横並びにする行 */
+.clock-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: nowrap;
+  width: 100%;
+}
+
 #clock {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-weight: 300;
   letter-spacing: 0.02em;
@@ -81,9 +90,31 @@ body {
   display: none;
 }
 
-.secondary-timezone,
-.timezone-name {
-  font-size: clamp(0.875rem, 2vw, 1.2rem);
+/* オフセット表示は「いま何時間ずれているか」を遠くからでも判別できるよう、
+   日付より大きく・太く・明るく出す（タイムゾーン名表示だった頃より視認性を上げる） */
+.offset-label {
+  margin-left: 0.35em;
+  font-size: clamp(1.5rem, min(4.5vw, 6vh), 2.75rem);
+  font-weight: 700;
+  color: #f5f5f5;
+  vertical-align: middle;
+}
+
+/* 時刻の右隣に出すオフセット表示。通常は非表示で、
+   横幅が十分大きい画面でのみ @media 側で表示に切り替える */
+.offset-side-label {
+  display: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #f5f5f5;
+  line-height: 1;
+}
+
+.secondary-offset {
+  font-size: clamp(1.125rem, min(3vw, 4.5vh), 1.75rem);
+  font-weight: 700;
+  color: #eef4f6;
   vertical-align: middle;
 }
 
@@ -129,4 +160,24 @@ body {
 
 .countdown.is-expired {
   color: #d2a85a;
+}
+
+/* 横幅が十分大きい画面では、オフセットを日付行ではなく主時刻の右隣に、
+   主時刻の約4割の大きさで表示する（遠くからでも判別できるようにするため）。
+   日付行側のラベルは隠し、時刻は少し小さくして時刻＋オフセットが
+   1行に収まるようにする。横幅が足りない画面では従来の表示のまま */
+@media (min-width: 1024px) {
+  .offset-label {
+    display: none;
+  }
+
+  #clock {
+    font-size: clamp(4rem, min(20vw, 34vh), 25rem);
+  }
+
+  .offset-side-label {
+    display: inline-block;
+    margin-left: 0.3em;
+    font-size: clamp(2.5rem, min(9vw, 13.6vh), 10rem);
+  }
 }

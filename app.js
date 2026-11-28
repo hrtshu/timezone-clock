@@ -1,64 +1,142 @@
 const params = new URLSearchParams(window.location.search);
-const tzParam = params.get("tz") || params.get("timezone");
-const secondaryTzParam = params.get("subtz") || params.get("subtimezone");
+const offsetParam = params.get("offset");
+const secondaryOffsetParam = params.get("suboffset");
 const untilParam = params.get("until");
 const eventNameParam = params.get("event");
 const weatherParam = params.get("weather");
 const weatherLocationParam = params.get("wloc");
 const locationNameParam = params.get("loc");
 
-function resolveTimezone() {
-  if (!tzParam) {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+// 時刻の基準は +09:00 固定（ブラウザのローカルタイムゾーンは使わない）。
+// 時計は名前付きタイムゾーンではなく、このベースに対する相対オフセットで
+// 表現する。名前付きゾーンを捨てる帰結として、DST（夏時間）の概念は無い。
+// 内部では UTC エポックに絶対オフセット（分）を加えた shifted Date を
+// UTC getter で読むことで、日付・曜日・日付境界をそのまま扱う。
+const BASE_OFFSET_MINUTES = 9 * 60;
+const MIN_ABSOLUTE_OFFSET_MINUTES = -12 * 60;
+const MAX_ABSOLUTE_OFFSET_MINUTES = 14 * 60;
+
+// 相対オフセット文字列を分に変換する。受理形式は次の2つ:
+// - 小数時間: "+1.5" / "-0.5" / "1.5"（符号なしは正として扱う）
+// - ±HH:MM: "+01:30" / "-00:30"（符号なしも正として扱う）
+// 変換できない場合は null を返す。
+// 注意: URL 中の生の "+" は URLSearchParams では空白として解釈されるため、
+// 先頭の空白は trim で落ち、符号なし（＝正）として扱われて結果は一致する。
+function parseRelativeOffsetMinutes(value) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const text = String(value).trim();
+  if (!text) {
+    return null;
   }
 
-  try {
-    Intl.DateTimeFormat(undefined, { timeZone: tzParam });
-    return tzParam;
-  } catch {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const colonMatch = text.match(/^([+-]?)(\d{1,2}):(\d{2})$/);
+  if (colonMatch) {
+    const minutes = Number(colonMatch[3]);
+    if (minutes > 59) {
+      return null;
+    }
+    const total = Number(colonMatch[2]) * 60 + minutes;
+    return colonMatch[1] === "-" ? -total : total;
   }
+
+  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) {
+    return null;
+  }
+  const minutes = Number(text) * 60;
+  if (
+    !Number.isFinite(minutes) ||
+    Math.abs(minutes - Math.round(minutes)) > 1e-9
+  ) {
+    return null;
+  }
+  return Math.round(minutes);
 }
 
-function isValidTimezone(value) {
-  try {
-    Intl.DateTimeFormat(undefined, { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function getZonedDateParts(date, timeZone) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-    hourCycle: "h23",
-  }).formatToParts(date);
-
-  return Object.fromEntries(
-    parts
-      .filter(({ type }) => type !== "literal")
-      .map(({ type, value }) => [type, Number(value)]),
+function isAbsoluteOffsetInRange(absoluteMinutes) {
+  return (
+    absoluteMinutes >= MIN_ABSOLUTE_OFFSET_MINUTES &&
+    absoluteMinutes <= MAX_ABSOLUTE_OFFSET_MINUTES
   );
 }
 
-function getDateInTimezone(date, timeZone) {
-  const parts = getZonedDateParts(date, timeZone);
+// 主時計: 未指定・不正値・範囲外はベース（相対0）にフォールバックする。
+function resolvePrimaryOffset() {
+  const relativeMinutes = parseRelativeOffsetMinutes(offsetParam);
+  if (relativeMinutes !== null) {
+    const absoluteMinutes = BASE_OFFSET_MINUTES + relativeMinutes;
+    if (isAbsoluteOffsetInRange(absoluteMinutes)) {
+      return { relativeMinutes, absoluteMinutes };
+    }
+  }
+  return { relativeMinutes: 0, absoluteMinutes: BASE_OFFSET_MINUTES };
+}
+
+// サブ時計: 未指定・不正値・範囲外は表示しない（null）。
+function resolveSecondaryOffset() {
+  if (secondaryOffsetParam === null) {
+    return null;
+  }
+  const relativeMinutes = parseRelativeOffsetMinutes(secondaryOffsetParam);
+  if (relativeMinutes === null) {
+    return null;
+  }
+  const absoluteMinutes = BASE_OFFSET_MINUTES + relativeMinutes;
+  if (!isAbsoluteOffsetInRange(absoluteMinutes)) {
+    return null;
+  }
+  return { relativeMinutes, absoluteMinutes };
+}
+
+// 絶対オフセットの表示: "+09:00" / "+10:30" / "-05:00"
+function formatOffsetMinutes(absoluteMinutes) {
+  const sign = absoluteMinutes < 0 ? "-" : "+";
+  const total = Math.abs(absoluteMinutes);
+  const hours = String(Math.floor(total / 60)).padStart(2, "0");
+  const minutes = String(total % 60).padStart(2, "0");
+  return `${sign}${hours}:${minutes}`;
+}
+
+// ラベル表示はベース（+09:00）との相対オフセットだけを、短い小数形式で出す。
+// 絶対オフセットは表示しない。±HH:MM 形式で受け付けた場合も小数に正規化する。
+// 例: 相対 +90分 -> "+1.5" / 相対 +75分 -> "+1.25" / 相対 0分 -> "+0"
+// 小数で割り切れない分単位は小数第4位までに丸める（表示専用の正規化）。
+function formatRelativeOffsetMinutes(relativeMinutes) {
+  const sign = relativeMinutes < 0 ? "-" : "+";
+  const hours = Math.abs(relativeMinutes) / 60;
+  const body = String(parseFloat(hours.toFixed(4)));
+  return `${sign}${body}`;
+}
+
+function formatOffsetLabel(offset) {
+  return formatRelativeOffsetMinutes(offset.relativeMinutes);
+}
+
+const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+// UTCエポックに絶対オフセットを加えた時刻の年月日・時分秒・曜日を返す。
+function getShiftedParts(date, absoluteMinutes) {
+  const shifted = new Date(date.getTime() + absoluteMinutes * 60000);
   return {
-    year: parts.year,
-    month: parts.month,
-    day: parts.day,
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate(),
+    hour: shifted.getUTCHours(),
+    minute: shifted.getUTCMinutes(),
+    second: shifted.getUTCSeconds(),
+    weekday: WEEKDAY_NAMES[shifted.getUTCDay()],
   };
 }
 
-function createDateInTimezone(values, timeZone) {
-  let result = new Date(
+function getDateWithOffset(date, absoluteMinutes) {
+  const parts = getShiftedParts(date, absoluteMinutes);
+  return { year: parts.year, month: parts.month, day: parts.day };
+}
+
+// 指定した絶対オフセットでの壁時計時刻を表す Date（UTCエポック）を返す。
+function createDateWithOffset(values, absoluteMinutes) {
+  return new Date(
     Date.UTC(
       values.year,
       values.month - 1,
@@ -66,34 +144,12 @@ function createDateInTimezone(values, timeZone) {
       values.hour,
       values.minute,
       values.second,
-    ),
+    ) -
+      absoluteMinutes * 60000,
   );
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const actual = getZonedDateParts(result, timeZone);
-    const desiredUtc = Date.UTC(
-      values.year,
-      values.month - 1,
-      values.day,
-      values.hour,
-      values.minute,
-      values.second,
-    );
-    const actualUtc = Date.UTC(
-      actual.year,
-      actual.month - 1,
-      actual.day,
-      actual.hour,
-      actual.minute,
-      actual.second,
-    );
-    result = new Date(result.getTime() + desiredUtc - actualUtc);
-  }
-
-  return result;
 }
 
-function parseUntil(value, timeZone) {
+function parseUntil(value, primaryAbsoluteMinutes) {
   if (!value) {
     return null;
   }
@@ -144,17 +200,10 @@ function parseUntil(value, timeZone) {
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   }
 
-  let text = input;
-  let targetTimezone = timeZone;
-  const timezoneMatch = text.match(
-    /(?:\s+|\[)([A-Za-z]+\/[A-Za-z_]+(?:\/[A-Za-z_]+)?)\]?$/,
-  );
-  if (timezoneMatch && isValidTimezone(timezoneMatch[1])) {
-    targetTimezone = timezoneMatch[1];
-    text = text.slice(0, timezoneMatch.index).trim();
-  }
-
-  text = text
+  // 末尾のタイムゾーン名指定（例: "2026-12-31 08:30 Asia/Tokyo"）は廃止。
+  // オフセット省略時は主時計の絶対オフセットで解釈し、ゾーン名が付いた
+  // 文字列は下記の形式に一致しないため解釈できない（null）ものとして扱う。
+  const text = input
     .replace(/年/g, "-")
     .replace(/月/g, "-")
     .replace(/日/g, "")
@@ -181,7 +230,7 @@ function parseUntil(value, timeZone) {
     };
   } else if (timeOnlyMatch) {
     values = {
-      ...getDateInTimezone(now, targetTimezone),
+      ...getDateWithOffset(now, primaryAbsoluteMinutes),
       hour: Number(timeOnlyMatch[1]),
       minute: Number(timeOnlyMatch[2] || 0),
       second: Number(timeOnlyMatch[3] || 0),
@@ -190,7 +239,7 @@ function parseUntil(value, timeZone) {
     return null;
   }
 
-  const parsed = createDateInTimezone(values, targetTimezone);
+  const parsed = createDateWithOffset(values, primaryAbsoluteMinutes);
   if (timeOnlyMatch && parsed <= now) {
     const nextDay = new Date(
       Date.UTC(values.year, values.month - 1, values.day + 1),
@@ -198,7 +247,7 @@ function parseUntil(value, timeZone) {
     values.year = nextDay.getUTCFullYear();
     values.month = nextDay.getUTCMonth() + 1;
     values.day = nextDay.getUTCDate();
-    return createDateInTimezone(values, targetTimezone);
+    return createDateWithOffset(values, primaryAbsoluteMinutes);
   }
 
   return parsed;
@@ -216,60 +265,45 @@ function formatDuration(milliseconds) {
   return `${sign}${dayText}${hours}:${String(minutes).padStart(2, "0")}`;
 }
 
-function formatTargetDate(now, target) {
-  const nowParts = targetDateKeyFormatter.formatToParts(now);
-  const targetParts = targetDateKeyFormatter.formatToParts(target);
-  const getValue = (parts, type) =>
-    parts.find((part) => part.type === type).value;
-  const sameYear = getValue(nowParts, "year") === getValue(targetParts, "year");
-  const sameMonth =
-    getValue(nowParts, "month") === getValue(targetParts, "month");
-  const sameDay = getValue(nowParts, "day") === getValue(targetParts, "day");
+function formatTimeFromParts(parts) {
+  return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+}
 
-  if (sameYear && sameMonth && sameDay) {
-    return targetTimeFormatter.format(target);
+function formatDateFromParts(parts, includeYear) {
+  const yearText = includeYear ? `${parts.year}.` : "";
+  return `${yearText}${parts.month}.${parts.day} (${parts.weekday})`;
+}
+
+function formatTargetDate(now, target, absoluteMinutes) {
+  const nowParts = getShiftedParts(now, absoluteMinutes);
+  const targetParts = getShiftedParts(target, absoluteMinutes);
+  const sameYear = nowParts.year === targetParts.year;
+  const sameMonth = sameYear && nowParts.month === targetParts.month;
+  const sameDay = sameMonth && nowParts.day === targetParts.day;
+
+  if (sameDay) {
+    return formatTimeFromParts(targetParts);
   }
 
-  return `${formatDateParts(dateFormatter.formatToParts(target), !sameYear)} ${targetTimeFormatter.format(target)}`;
+  return `${formatDateFromParts(targetParts, !sameYear)} ${formatTimeFromParts(targetParts)}`;
 }
 
-function formatDate(date) {
-  return formatDateParts(dateFormatter.formatToParts(date), true);
+function dateKeyFromParts(parts) {
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-function formatDateParts(parts, includeYear) {
-  const values = Object.fromEntries(
-    parts
-      .filter(({ type }) => type !== "literal")
-      .map(({ type, value }) => [type, value]),
-  );
-
-  const yearText = includeYear ? `${values.year}.` : "";
-  return `${yearText}${values.month}.${values.day} (${values.weekday})`;
-}
-
-function getDateKey(formatter, date) {
-  return formatter
-    .formatToParts(date)
-    .filter(({ type }) => ["year", "month", "day"].includes(type))
-    .map(({ type, value }) => `${type}=${value}`)
-    .join(";");
-}
-
-const timezone = resolveTimezone();
-const secondaryTimezone =
-  secondaryTzParam && isValidTimezone(secondaryTzParam)
-    ? secondaryTzParam
-    : null;
-const targetDate = parseUntil(untilParam, timezone);
+const primaryOffset = resolvePrimaryOffset();
+const secondaryOffset = resolveSecondaryOffset();
+const targetDate = parseUntil(untilParam, primaryOffset.absoluteMinutes);
 const clockEl = document.getElementById("clock");
 const secondaryClockEl = document.getElementById("secondary-clock");
 const secondaryDateEl = document.getElementById("secondary-date");
 const secondaryTimeEl = document.getElementById("secondary-time");
-const secondaryTimezoneEl = document.getElementById("secondary-timezone");
+const secondaryOffsetEl = document.getElementById("secondary-offset");
 const labelEl = document.getElementById("timezone-label");
 const dateLabelEl = document.getElementById("date-label");
-const timezoneNameEl = document.getElementById("timezone-name");
+const offsetLabelEl = document.getElementById("offset-label");
+const offsetSideLabelEl = document.getElementById("offset-side-label");
 const countdownEl = document.getElementById("countdown");
 const countdownDurationEl = document.getElementById("countdown-duration");
 const countdownLeftEl = document.getElementById("countdown-left");
@@ -278,63 +312,6 @@ const weatherEl = document.getElementById("weather");
 const weatherIconEl = document.getElementById("weather-icon");
 const weatherTempEl = document.getElementById("weather-temp");
 const weatherLocationEl = document.getElementById("weather-location");
-
-const timeFormatter = new Intl.DateTimeFormat("ja-JP", {
-  timeZone: timezone,
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-
-const dateFormatter = new Intl.DateTimeFormat("en-US", {
-  timeZone: timezone,
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  weekday: "short",
-});
-
-const targetDateKeyFormatter = new Intl.DateTimeFormat("en-US", {
-  timeZone: timezone,
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-});
-
-const targetTimeFormatter = new Intl.DateTimeFormat("en-US", {
-  timeZone: timezone,
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-
-const secondaryTimeFormatter = secondaryTimezone
-  ? new Intl.DateTimeFormat("ja-JP", {
-      timeZone: secondaryTimezone,
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    })
-  : null;
-
-const secondaryDateFormatter = secondaryTimezone
-  ? new Intl.DateTimeFormat("en-US", {
-      timeZone: secondaryTimezone,
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-      weekday: "short",
-    })
-  : null;
-
-const secondaryDateKeyFormatter = secondaryTimezone
-  ? new Intl.DateTimeFormat("en-US", {
-      timeZone: secondaryTimezone,
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-    })
-  : null;
 
 const containerEl = document.querySelector(".clock-container");
 
@@ -350,36 +327,32 @@ function fitToViewport() {
 
 function updateClock() {
   const now = new Date();
-  const time = timeFormatter.format(now);
-  const date = formatDate(now);
+  const primaryParts = getShiftedParts(now, primaryOffset.absoluteMinutes);
 
-  clockEl.textContent = time;
+  clockEl.textContent = formatTimeFromParts(primaryParts);
   clockEl.setAttribute("datetime", now.toISOString());
-  dateLabelEl.textContent = date;
-  timezoneNameEl.textContent = timezone;
+  dateLabelEl.textContent = formatDateFromParts(primaryParts, true);
+  offsetLabelEl.textContent = formatOffsetLabel(primaryOffset);
+  offsetSideLabelEl.textContent = formatOffsetLabel(primaryOffset);
 
-  if (secondaryTimeFormatter) {
+  if (secondaryOffset) {
     secondaryClockEl.style.display = "flex";
-    const secondaryDateKey = getDateKey(secondaryDateKeyFormatter, now);
-    const primaryDateKey = getDateKey(targetDateKeyFormatter, now);
-    const secondaryParts = secondaryDateFormatter.formatToParts(now);
-    const secondaryYear = secondaryParts.find(
-      ({ type }) => type === "year",
-    ).value;
-    const primaryParts = dateFormatter.formatToParts(now);
-    const primaryYear = primaryParts.find(({ type }) => type === "year").value;
+    const secondaryParts = getShiftedParts(
+      now,
+      secondaryOffset.absoluteMinutes,
+    );
 
-    if (secondaryDateKey === primaryDateKey) {
+    if (dateKeyFromParts(secondaryParts) === dateKeyFromParts(primaryParts)) {
       secondaryDateEl.style.display = "none";
     } else {
       secondaryDateEl.style.display = "inline";
-      secondaryDateEl.textContent = formatDateParts(
+      secondaryDateEl.textContent = formatDateFromParts(
         secondaryParts,
-        secondaryYear !== primaryYear,
+        secondaryParts.year !== primaryParts.year,
       );
     }
-    secondaryTimeEl.textContent = secondaryTimeFormatter.format(now);
-    secondaryTimezoneEl.textContent = secondaryTimezone;
+    secondaryTimeEl.textContent = formatTimeFromParts(secondaryParts);
+    secondaryOffsetEl.textContent = formatOffsetLabel(secondaryOffset);
     secondaryClockEl.setAttribute("datetime", now.toISOString());
   }
 
@@ -389,7 +362,11 @@ function updateClock() {
     countdownEl.classList.toggle("is-expired", remainingMilliseconds < 0);
     countdownDurationEl.textContent = formatDuration(remainingMilliseconds);
     countdownLeftEl.textContent = "left";
-    const targetLabel = formatTargetDate(now, targetDate);
+    const targetLabel = formatTargetDate(
+      now,
+      targetDate,
+      primaryOffset.absoluteMinutes,
+    );
     countdownTargetEl.textContent = eventNameParam
       ? `until ${eventNameParam} (${targetLabel})`
       : `until ${targetLabel}`;
@@ -403,7 +380,7 @@ setInterval(updateClock, 1000);
 window.addEventListener("resize", fitToViewport);
 
 // 天気表示: Open-Meteo（APIキー不要・CORS対応）から現在気温と天気を取得する。
-// 取得地点は天気専用の wloc パラメータで指定し、タイムゾーンとは連動しない。
+// 取得地点は天気専用の wloc パラメータで指定し、時計のオフセットとは連動しない。
 // 未指定・不正な指定の場合は東京。geolocation は使わない（キャスト先で
 // 許可ダイアログが出ると時計表示の邪魔になるため）。
 const WEATHER_LOCATION_PRESETS = {
