@@ -303,6 +303,7 @@ const secondaryOffsetEl = document.getElementById("secondary-offset");
 const labelEl = document.getElementById("timezone-label");
 const dateLabelEl = document.getElementById("date-label");
 const offsetLabelEl = document.getElementById("offset-label");
+const offsetSideLabelEl = document.getElementById("offset-side-label");
 const countdownEl = document.getElementById("countdown");
 const countdownDurationEl = document.getElementById("countdown-duration");
 const countdownLeftEl = document.getElementById("countdown-left");
@@ -332,6 +333,7 @@ function updateClock() {
   clockEl.setAttribute("datetime", now.toISOString());
   dateLabelEl.textContent = formatDateFromParts(primaryParts, true);
   offsetLabelEl.textContent = formatOffsetLabel(primaryOffset);
+  offsetSideLabelEl.textContent = formatOffsetLabel(primaryOffset);
 
   if (secondaryOffset) {
     secondaryClockEl.style.display = "flex";

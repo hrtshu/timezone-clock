@@ -11,7 +11,10 @@
     <p id="timezone-label" class="timezone-label">
       <span id="date-label" class="date-label"></span> <span id="offset-label" class="offset-label"></span>
     </p>
-    <time id="clock" datetime="" aria-live="polite"></time>
+    <div class="clock-row">
+      <time id="clock" datetime="" aria-live="polite"></time>
+      <span id="offset-side-label" class="offset-side-label" aria-hidden="true"></span>
+    </div>
     <p id="weather" class="weather" aria-live="polite">
       <span id="weather-icon"></span> <span id="weather-temp"></span> <span id="weather-location" class="weather-location"></span>
     </p>
